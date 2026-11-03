@@ -116,7 +116,7 @@ function loadOrder(where, val) {
 app.get('/api/settings', (_req, res) => {
   const s = getSettings();
   // datos internos que no van a la web pública
-  for (const k of ['ml_access_token', 'ml_seller_id', 'launch_checks', 'page_fixed_monthly', 'page_fee_pct', 'page_units_month', 'default_markup', 'price_rounding', 'shipping_fee', 'free_shipping_from']) delete s[k];
+  for (const k of ['ml_access_token', 'ml_seller_id', 'launch_checks', 'page_fixed_monthly', 'page_fee_pct', 'default_markup', 'price_rounding', 'shipping_fee', 'free_shipping_from']) delete s[k];
   s.shipping_zones = JSON.stringify(rules.shippingZones().filter((z) => z.enabled));
   if (!s.owner_phone) s.owner_phone = s.whatsapp;
   res.json(s);
@@ -278,7 +278,7 @@ admin.get('/orders', (req, res) => {
 admin.get('/orders/:id', (req, res) => {
   const o = loadOrder('id', req.params.id);
   if (!o) return res.status(404).json({ error: 'No encontrado' });
-  // costo estimado de la página para este pedido (comisiones + parte del costo fijo)
+  // comisiones e impuestos estimados de este pedido (el costo fijo mensual de la web no se reparte por pedido)
   const pc = rules.pageCost();
   o.page_cost = round2(o.items.reduce((a, i) => a + rules.pageCostOfSale(i.unit_price, pc) * i.qty, 0));
   o.claims = claims.forOrder(o.id);
@@ -614,7 +614,11 @@ admin.get('/stats', (req, res) => {
   // stock al cierre de cada mes = stock actual - movimientos posteriores
   const products = db.prepare('SELECT id, stock, cost, shipping_cost, iva_rate, price FROM products').all();
   const movs = db.prepare('SELECT product_id, delta, created_at FROM stock_movements WHERE created_at >= ?').all(from);
+  const pc = rules.pageCost();
+  // el costo fijo de la web cuenta desde el primer mes con ventas (antes la página no se pagaba)
+  const first = db.prepare("SELECT MIN(strftime('%Y-%m', created_at)) m FROM orders").get().m;
   const monthly = months.map((m) => {
+    const fixed = first && m >= first ? pc.fixed_monthly : 0;
     const end = monthEnd(m);
     let units = 0, valueCost = 0, valuePrice = 0;
     for (const p of products) {
@@ -626,7 +630,11 @@ admin.get('/stats', (req, res) => {
     const r = byM[m] || { orders: 0, units: 0, revenue: 0, cost: 0 };
     return {
       month: m, orders: r.orders, units_sold: r.units || 0, revenue: round2(r.revenue || 0), cost: round2(r.cost || 0),
-      profit: round2((r.revenue || 0) - (r.cost || 0)), shipping_charged: round2(shipM[m] || 0), purchases: round2(purchases[m] || 0),
+      profit: round2((r.revenue || 0) - (r.cost || 0)),
+      // resultado del mes: ganancia − comisiones − costo fijo de la web (se paga una vez por mes)
+      fees: round2(((r.revenue || 0) * pc.fee_pct) / 100), fixed,
+      net: round2((r.revenue || 0) - (r.cost || 0) - ((r.revenue || 0) * pc.fee_pct) / 100 - fixed),
+      shipping_charged: round2(shipM[m] || 0), purchases: round2(purchases[m] || 0),
       avg_ticket: r.orders ? round2(r.revenue / r.orders) : 0,
       stock_units: units, stock_value_cost: round2(valueCost), stock_value_price: round2(valuePrice),
     };

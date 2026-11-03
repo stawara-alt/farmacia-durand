@@ -64,11 +64,12 @@ Sin token: en Mercado Libre, *Publicaciones → Modificar en Excel → Descargar
 ## Precio mínimo y costo de la página
 
 En **Costos y márgenes** cada producto muestra, además del costo total con IVA y flete:
-- **Costo de la página**: la parte del costo fijo mensual de la web (hosting, dominio, emails, lectura de facturas…) que le toca a cada unidad vendida, más el % de comisiones e impuestos sobre la venta (cobro con QR, Ingresos Brutos, etc.).
-- **Precio mínimo** = (costo total + costo fijo por unidad) ÷ (1 − % de comisiones). Por debajo de ese precio, cada venta pierde plata; se marcan en rojo.
+- **Comisiones**: el % de comisiones e impuestos que se cobra sobre cada venta (cobro con QR, Ingresos Brutos, etc.).
+- **Precio mínimo** = costo total ÷ (1 − % de comisiones). Por debajo de ese precio, cada venta pierde plata; se marcan en rojo.
+- **Costo fijo de la web** (hosting, dominio, emails…): se paga **una vez por mes**, así que no se suma al precio de cada producto. Se descuenta de la ganancia del mes: en **Resumen** se ve el *resultado del mes* y cuánto falta para cubrirlo, y en **Estadísticas** el *resultado neto* de cada mes.
 - **Ganancia neta** y **margen neto** después de todo eso.
 
-El precio mínimo también aparece en la calculadora, al editar un producto y al revisar una factura de compra; el detalle de cada pedido muestra la ganancia neta. Los valores se configuran en **Configuración → Costos de la página**. El costo fijo se reparte entre las unidades vendidas por mes (automático según los últimos 3 meses, o un número fijo).
+El precio mínimo también aparece en la calculadora, al editar un producto y al revisar una factura de compra; el detalle de cada pedido muestra la ganancia neta. Los valores se configuran en **Configuración → Costos de la página**.
 
 ## Zonas de envío
 
@@ -145,7 +146,7 @@ src/mercadolibre.js  Importación desde Mercado Libre
 src/purchases.js     Facturas de compra (lectura, reconocimiento de productos y actualización)
 src/promotions.js    Promociones, descuentos, suscriptores y envío de emails
 src/claims.js        Código de llegada, reclamos y botón de arrepentimiento
-src/rules.js         Zonas de envío y precio mínimo (costo de la página)
+src/rules.js         Zonas de envío, precio mínimo y costos de la página
 src/delivery.js      Reparto: etiquetas con QR, escaneo, entregas y PIN del repartidor
 src/geo.js           Ubicación de direcciones y recorrido recomendado
 public/              Tienda (index.html), seguimiento (pedido.html), reclamos (reclamo.html), reparto (reparto.html), panel (admin.html)

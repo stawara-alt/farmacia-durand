@@ -245,7 +245,6 @@ const DEFAULT_SETTINGS = {
   // costos de vender online, para calcular el precio mínimo
   page_fixed_monthly: '30000',  // hosting, dominio, emails, lectura de facturas, etc. ($ por mes)
   page_fee_pct: '3.5',          // comisiones de cobro + impuestos sobre la venta (IIBB, etc.) en % del precio
-  page_units_month: '0',        // unidades vendidas por mes para repartir el costo fijo (0 = promedio real de los últimos 3 meses)
   shipping_zones: JSON.stringify([
     { name: 'CABA', fee: 2500, free_from: 40000, enabled: true, places: ['CABA'] },
     { name: 'GBA 1er cordón', fee: 3500, free_from: 50000, enabled: true,

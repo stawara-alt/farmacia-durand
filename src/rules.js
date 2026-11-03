@@ -41,12 +41,8 @@ function cleanZones(zones) {
 }
 
 // ---------- costo de la página y precio mínimo ----------
-// unidades vendidas por mes (promedio de los últimos 90 días) para repartir los costos fijos
-function avgUnitsPerMonth() {
-  const r = db.prepare(`SELECT COALESCE(SUM(i.qty), 0) u FROM orders o JOIN order_items i ON i.order_id = o.id
-    WHERE o.status NOT IN ('cancelado','rechazado') AND o.created_at >= datetime('now','localtime','-90 days')`).get();
-  return r.u / 3;
-}
+// El costo fijo de la web (hosting, dominio…) se paga una vez por mes: no se carga a cada unidad,
+// se descuenta de la ganancia del mes. A cada venta solo le tocan las comisiones e impuestos (%).
 
 // se cachea unos segundos: se usa para cada producto de las listas
 let pcCache = null;
@@ -59,25 +55,26 @@ function pageCost(s) {
 const clearPageCostCache = () => { pcCache = null; };
 
 function computePageCost(s) {
-  const fixed = Number(s.page_fixed_monthly || 0);
-  const manual = Number(s.page_units_month || 0);
-  const units = manual > 0 ? manual : Math.round(avgUnitsPerMonth());
+  const fixed = Number(s.page_fixed_monthly || 0), fee = Number(s.page_fee_pct || 0);
+  // cuánto se ganó este mes y cuánto falta para cubrir el costo fijo
+  const r = db.prepare(`SELECT COALESCE(SUM(i.unit_price * i.qty), 0) revenue, COALESCE(SUM((i.unit_price - i.unit_cost_total) * i.qty), 0) profit
+    FROM orders o JOIN order_items i ON i.order_id = o.id
+    WHERE o.status NOT IN ('cancelado','rechazado') AND strftime('%Y-%m', o.created_at) = strftime('%Y-%m', 'now', 'localtime')`).get();
+  const fees = round2((r.revenue * fee) / 100), profit = round2(r.profit - fees);
   return {
     fixed_monthly: fixed,
-    units_month: units,
-    units_source: manual > 0 ? 'manual' : 'promedio últimos 3 meses',
-    fixed_per_unit: units > 0 ? round2(fixed / units) : fixed,
-    fee_pct: Number(s.page_fee_pct || 0),
+    fee_pct: fee,
+    month: { revenue: round2(r.revenue), profit_after_fees: profit, result: round2(profit - fixed), to_cover: round2(Math.max(0, fixed - profit)) },
   };
 }
 
-// precio de venta que cubre: costo total (con IVA y flete) + parte del costo fijo de la página + comisiones/impuestos sobre la venta
+// precio de venta que cubre el costo total (con IVA y flete) + las comisiones/impuestos sobre la venta
 function minPrice(unitTotalCost, pc = pageCost()) {
   const k = 1 - pc.fee_pct / 100;
-  return round2((unitTotalCost + pc.fixed_per_unit) / (k > 0.05 ? k : 0.05));
+  return round2(unitTotalCost / (k > 0.05 ? k : 0.05));
 }
 
-// costo de vender una unidad a cierto precio (lo que se lleva la página)
-const pageCostOfSale = (price, pc = pageCost()) => round2(pc.fixed_per_unit + (price * pc.fee_pct) / 100);
+// comisiones e impuestos de vender una unidad a cierto precio
+const pageCostOfSale = (price, pc = pageCost()) => round2((price * pc.fee_pct) / 100);
 
 module.exports = { shippingZones, zoneFor, shippingQuote, cleanZones, pageCost, clearPageCostCache, minPrice, pageCostOfSale, norm };

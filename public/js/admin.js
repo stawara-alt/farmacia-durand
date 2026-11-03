@@ -1,9 +1,9 @@
 let S = {};
 let PRODUCTS = [];
-let PC = { fixed_per_unit: 0, fee_pct: 0, fixed_monthly: 0, units_month: 0, units_source: '' }; // costo de la página
-// precio mínimo = (costo total + costo fijo por unidad) / (1 - comisiones%)
-const minPriceFor = (total) => (total + PC.fixed_per_unit) / Math.max(0.05, 1 - PC.fee_pct / 100);
-const pageCostFor = (price) => PC.fixed_per_unit + (price * PC.fee_pct) / 100;
+let PC = { fee_pct: 0, fixed_monthly: 0, month: { revenue: 0, profit_after_fees: 0, result: 0, to_cover: 0 } }; // costos de la página
+// precio mínimo = costo total / (1 - comisiones%). El costo fijo mensual no va por unidad: se descuenta de la ganancia del mes
+const minPriceFor = (total) => total / Math.max(0.05, 1 - PC.fee_pct / 100);
+const pageCostFor = (price) => (price * PC.fee_pct) / 100;
 const charts = [];
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a']; // paleta categórica validada (orden fijo)
 const TABS = { resumen: 'Resumen', lanzamiento: 'Puesta en marcha', pedidos: 'Pedidos', reparto: 'Reparto', productos: 'Productos y stock', compras: 'Facturas de compra', promos: 'Promociones', reclamos: 'Reclamos', costos: 'Costos y márgenes', estadisticas: 'Estadísticas', importar: 'Importar productos', mensajes: 'Mensajes', config: 'Configuración' };
@@ -106,6 +106,7 @@ const VIEWS = {};
 
 VIEWS.resumen = async () => {
   const [d, orders, stats] = await Promise.all([refreshBadges(), api('/api/admin/orders'), api('/api/admin/stats?months=6')]);
+  PC = await api('/api/admin/page-cost');
   const pending = orders.filter((o) => ['pendiente', 'aceptado', 'en_preparacion', 'en_envio', 'listo_retiro'].includes(o.status)).slice(0, 10);
   const L = await api('/api/admin/launch');
   $('#view').innerHTML = `
@@ -115,6 +116,8 @@ VIEWS.resumen = async () => {
       <div class="kpi"><div class="lbl">Pedidos por confirmar</div><div class="val">${d.pending}</div><div class="sub">esperando revisión</div></div>
       <div class="kpi"><div class="lbl">Pedidos en curso</div><div class="val">${d.active}</div><div class="sub">aceptados / preparación / envío</div></div>
       <div class="kpi"><div class="lbl">Ventas del mes</div><div class="val">${money(d.month_revenue)}</div><div class="sub">${d.month_orders} pedidos</div></div>
+      <div class="kpi"><div class="lbl">Resultado del mes</div><div class="val ${PC.month.result >= 0 ? 'pos' : 'neg'}">${money(PC.month.result)}</div>
+        <div class="sub">ganancia ${money(PC.month.profit_after_fees)} − web ${money(PC.fixed_monthly)}${PC.month.to_cover > 0 ? ` · faltan ${money(PC.month.to_cover)} para cubrirla` : ' · ✓ cubierta'}</div></div>
       <div class="kpi"><div class="lbl">Stock bajo</div><div class="val ${d.low_stock ? 'low' : ''}">${d.low_stock}</div><div class="sub">productos con ≤ 3 unidades</div></div>
       <div class="kpi"><div class="lbl">Mensajes sin leer</div><div class="val">${d.unread_messages}</div><div class="sub"><a href="#mensajes">ver mensajes</a></div></div>
     </div>
@@ -183,7 +186,7 @@ async function openOrder(id) {
       <tr><td colspan="4">Envío cobrado</td><td class="num">${money(o.shipping_fee)}</td></tr>
       <tr><td colspan="4">Total cobrado</td><td class="num">${money(o.total)}</td></tr>
       <tr><td colspan="4">Ganancia bruta (productos − costo c/IVA y envío)</td><td class="num ${profit >= 0 ? 'pos' : 'neg'}">${money(profit)}</td></tr>
-      <tr><td colspan="4">Costo de la página (comisiones + parte del costo fijo, estimado)</td><td class="num neg">− ${money(o.page_cost)}</td></tr>
+      <tr><td colspan="4">Comisiones e impuestos sobre la venta (estimado)</td><td class="num neg">− ${money(o.page_cost)}</td></tr>
       <tr><td colspan="4">Ganancia neta estimada</td><td class="num ${profit - o.page_cost >= 0 ? 'pos' : 'neg'}">${money(profit - o.page_cost)}</td></tr>
     </tfoot></table></div>
 
@@ -391,7 +394,7 @@ function productForm(p) {
     const ivaAmt = (cost + ship) * iva / 100, total = cost + ship + ivaAmt, page = pageCostFor(price), margin = price - total - page, min = minPriceFor(total);
     $('#calc').innerHTML = `<div><span>IVA sobre costo</span><b>${money(ivaAmt)}</b></div><div><span>Costo total c/IVA</span><b>${money(total)}</b></div>
       <div><span>Precio mínimo</span><b class="${price && price < min ? 'neg' : ''}">${money(min)}</b>${price && price < min ? '<br><small class="neg">el precio no cubre los costos</small>' : ''}</div>
-      <div><span>Costo de la página</span><b>${money(page)}</b></div>
+      <div><span>Comisiones</span><b>${money(page)}</b></div>
       <div><span>Ganancia neta por unidad</span><b class="${margin >= 0 ? 'pos' : 'neg'}">${money(margin)}</b></div>
       <div><span>Margen neto s/ venta</span><b>${price ? pct((margin / price) * 100) : '—'}</b></div>`;
   };
@@ -848,8 +851,9 @@ VIEWS.costos = async () => {
   [PRODUCTS, PC] = await Promise.all([api('/api/admin/products'), api('/api/admin/page-cost')]);
   $('#view').innerHTML = `<div class="page-head"><h1>Costos y márgenes</h1><a class="btn btn-ghost btn-sm" href="#config">Ajustar costos de la página</a></div>
     <div class="help" style="margin-bottom:16px"><b>Costo total</b> = (costo + envío por unidad) × (1 + IVA).
-      <b>Costo de la página</b> = parte del costo fijo mensual de la web (${money(PC.fixed_monthly)} ÷ ${PC.units_month || 0} unidades/mes = ${money(PC.fixed_per_unit)} por unidad) + ${pct(PC.fee_pct)} de comisiones e impuestos sobre el precio.
-      <b>Precio mínimo</b> = el precio que cubre todo eso sin ganar ni perder: por debajo, cada venta pierde plata.</div>
+      <b>Comisiones</b> = ${pct(PC.fee_pct)} del precio (cobro con QR, Ingresos Brutos, etc.).
+      <b>Precio mínimo</b> = el precio que cubre el costo total y las comisiones: por debajo, cada venta pierde plata.
+      El <b>costo fijo de la web</b> (${money(PC.fixed_monthly)} por mes) no se reparte por unidad: se paga una vez por mes y se descuenta de la ganancia del mes.</div>
     <div class="kpis" id="c-kpis"></div>
     <div class="panel"><h3>Calculadora de precio</h3>
       <div class="three" id="calc-in">
@@ -861,14 +865,14 @@ VIEWS.costos = async () => {
     <div class="panel"><div class="filters"><input type="search" id="c-q" placeholder="Buscar…">
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-min"> Solo precio por debajo del mínimo</label>
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-neg"> Solo margen bajo (&lt; 15%)</label></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th class="num">Costo</th><th class="num">Envío</th><th class="num">IVA</th><th class="num">Costo total</th><th class="num">Costo página</th>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th class="num">Costo</th><th class="num">Envío</th><th class="num">IVA</th><th class="num">Costo total</th><th class="num">Comisiones</th>
         <th class="num">Precio mínimo</th><th class="num">Precio venta</th><th class="num">Ganancia neta</th><th class="num">Margen neto</th><th class="num">Stock</th><th class="num">Stock valorizado</th></tr></thead>
       <tbody id="c-body"></tbody><tfoot id="c-foot"></tfoot></table></div></div>`;
   const kcalc = () => {
     const c = +$('#k-cost').value || 0, s = +$('#k-ship').value || 0, iva = +$('#k-iva').value, mk = +$('#k-mk').value || 0;
     const total = (c + s) * (1 + iva / 100), price = total * (1 + mk / 100), min = minPriceFor(total), page = pageCostFor(price);
     $('#k-out').innerHTML = `<div><span>Costo total c/IVA</span><b>${money(total)}</b></div><div><span>Precio mínimo</span><b>${money(min)}</b></div>
-      <div><span>Precio sugerido</span><b class="${price < min ? 'neg' : ''}">${money(price)}</b></div><div><span>Costo de la página</span><b>${money(page)}</b></div>
+      <div><span>Precio sugerido</span><b class="${price < min ? 'neg' : ''}">${money(price)}</b></div><div><span>Comisiones</span><b>${money(page)}</b></div>
       <div><span>Ganancia neta por unidad</span><b class="${price - total - page >= 0 ? 'pos' : 'neg'}">${money(price - total - page)}</b></div>
       <div><span>Margen neto s/ venta</span><b>${price ? pct(((price - total - page) / price) * 100) : '—'}</b></div>`;
   };
@@ -880,8 +884,8 @@ VIEWS.costos = async () => {
   const below = all.filter((p) => p.price < p.min_price).length;
   $('#c-kpis').innerHTML = `
     <div class="kpi"><div class="lbl">Productos bajo el precio mínimo</div><div class="val ${below ? 'low' : 'pos'}">${below}</div><div class="sub">${below ? 'pierden plata en cada venta' : 'todos cubren sus costos'}</div></div>
-    <div class="kpi"><div class="lbl">Costo de la página por unidad</div><div class="val">${money(PC.fixed_per_unit)}</div><div class="sub">+ ${pct(PC.fee_pct)} del precio · ${PC.units_month} u./mes (${esc(PC.units_source)})</div></div>
-    <div class="kpi"><div class="lbl">Margen neto promedio</div><div class="val">${pct(avgMargin)}</div><div class="sub">después de costo de la página</div></div>
+    <div class="kpi"><div class="lbl">Costo fijo de la web este mes</div><div class="val">${money(PC.fixed_monthly)}</div><div class="sub">${PC.month.to_cover > 0 ? `faltan ${money(PC.month.to_cover)} de ganancia para cubrirlo` : '✓ ya está cubierto con la ganancia del mes'}</div></div>
+    <div class="kpi"><div class="lbl">Margen neto promedio</div><div class="val">${pct(avgMargin)}</div><div class="sub">después de comisiones</div></div>
     <div class="kpi"><div class="lbl">Stock valorizado a costo</div><div class="val">${money(vCost)}</div><div class="sub">incluye IVA y envío</div></div>
     <div class="kpi"><div class="lbl">Stock a precio de venta</div><div class="val">${money(vPrice)}</div><div class="sub">IVA contenido: ${money(sum((p) => p.iva_amount * p.stock))}</div></div>`;
   const render = () => {
@@ -916,6 +920,7 @@ VIEWS.estadisticas = async () => {
     <div class="kpis">
       <div class="kpi"><div class="lbl">Ventas (${months} meses)</div><div class="val">${money(tot('revenue'))}</div><div class="sub">este mes: ${money(last.revenue)} · ${dTxt('revenue')}</div></div>
       <div class="kpi"><div class="lbl">Ganancia bruta</div><div class="val pos">${money(tot('profit'))}</div><div class="sub">${tot('revenue') ? pct((tot('profit') / tot('revenue')) * 100) : '—'} de margen</div></div>
+      <div class="kpi"><div class="lbl">Resultado neto</div><div class="val ${tot('net') >= 0 ? 'pos' : 'neg'}">${money(tot('net'))}</div><div class="sub">ganancia − comisiones − ${money(PC.fixed_monthly)}/mes de la web · este mes: ${money(last.net)}</div></div>
       <div class="kpi"><div class="lbl">Pedidos</div><div class="val">${tot('orders')}</div><div class="sub">este mes: ${last.orders} · ${dTxt('orders')}</div></div>
       <div class="kpi"><div class="lbl">Unidades vendidas</div><div class="val">${tot('units_sold').toLocaleString('es-AR')}</div></div>
       <div class="kpi"><div class="lbl">Ticket promedio</div><div class="val">${money(tot('orders') ? tot('revenue') / tot('orders') : 0)}</div></div>
@@ -1084,10 +1089,10 @@ VIEWS.config = async () => {
     <div class="panel"><div class="page-head" style="margin-bottom:6px"><h3 style="margin:0">Zonas de envío</h3><button type="button" class="btn btn-ghost btn-sm" id="z-add">+ Agregar zona</button></div>
       <p class="muted" style="margin-top:0">Solo se puede elegir envío a domicilio para las localidades de las zonas activas; el resto puede retirar en la farmacia. Cambialas según lo que arregles con la logística.</p>
       <div id="zones"></div></div>
-    <div class="panel"><h3>Costos de la página (para el precio mínimo)</h3>
-      <div class="three">${inp('page_fixed_monthly', 'Costos fijos de la web por mes ($)', 'number')}${inp('page_fee_pct', 'Comisiones e impuestos sobre la venta (%)', 'number')}${inp('page_units_month', 'Unidades vendidas por mes (0 = automático)', 'number')}</div>
-      <p class="muted">Costos fijos: hosting, dominio, servicio de emails, lectura de facturas, etc. Comisiones: cobro con QR/billetera, Ingresos Brutos y otros impuestos que se calculan sobre el precio.
-        El costo fijo se reparte entre las unidades vendidas: hoy son <b>${PC.units_month}</b> por mes (${esc(PC.units_source)}), o sea <b>${money(PC.fixed_per_unit)} por unidad</b>.</p></div>
+    <div class="panel"><h3>Costos de la página</h3>
+      <div class="two">${inp('page_fixed_monthly', 'Costo fijo de la web por mes ($)', 'number')}${inp('page_fee_pct', 'Comisiones e impuestos sobre la venta (%)', 'number')}</div>
+      <p class="muted">Costo fijo: hosting, dominio, servicio de emails, etc. Se paga <b>una vez por mes</b>, así que no se suma al precio de cada producto: se descuenta de la ganancia del mes (lo ves en Resumen y Estadísticas).
+        Comisiones: cobro con QR/billetera, Ingresos Brutos y otros impuestos que se cobran sobre cada venta; esas sí entran en el <b>precio mínimo</b>.</p></div>
     <div class="panel"><h3>Post-compra y reclamos</h3>
       <div class="two">${inp('owner_phone', 'Celular / WhatsApp de la dueña para reclamos (con 549)')}${inp('claim_days', 'Días para reclamar después de la entrega', 'number')}</div>
       <p class="muted">Este número aparece en el email "Tu pedido llegó", en la página del pedido y en la de reclamos. Si lo dejás vacío se usa el WhatsApp de la farmacia. La ley de Defensa del Consumidor da 10 días para arrepentirse de una compra online.</p></div>
