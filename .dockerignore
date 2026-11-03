@@ -1,0 +1,8 @@
+node_modules
+data
+.env
+.git
+public/uploads/*
+capturas
+vista-previa
+*.xlsx

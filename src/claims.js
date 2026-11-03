@@ -3,10 +3,10 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
-const { db, getSettings } = require('./db');
+const { db, getSettings, DATA_DIR } = require('./db');
 const mailer = require('./mailer');
 
-const DIR = path.join(__dirname, '..', 'data', 'claims');
+const DIR = path.join(DATA_DIR, 'claims');
 fs.mkdirSync(DIR, { recursive: true });
 
 const TYPES = {

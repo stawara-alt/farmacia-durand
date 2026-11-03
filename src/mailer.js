@@ -32,7 +32,9 @@ const money = (n) => '$' + Number(n).toLocaleString('es-AR', { minimumFractionDi
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function baseUrl() {
-  return (process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
+  // en Railway, si no se definió BASE_URL, usa el dominio público que asigna Railway
+  const railway = process.env.RAILWAY_PUBLIC_DOMAIN && `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
+  return (process.env.BASE_URL || railway || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, '');
 }
 
 // "Farmacia DURAND / Desde 1916" como en el logo (con fuentes seguras para email)

@@ -52,7 +52,7 @@ function register(app, admin, { setOrderStatus, notifyStatus }) {
     attempts.delete(ip);
     const token = crypto.randomBytes(32).toString('hex');
     drivers.set(token, { name, exp: Date.now() + 16 * 3600e3 }); // dura una jornada
-    res.cookie('driver_session', token, { httpOnly: true, sameSite: 'lax', secure: String(process.env.BASE_URL || '').startsWith('https'), maxAge: 16 * 3600e3 });
+    res.cookie('driver_session', token, { httpOnly: true, sameSite: 'lax', secure: mailer.baseUrl().startsWith('https'), maxAge: 16 * 3600e3 });
     res.json({ ok: true, name });
   });
   app.post('/api/reparto/logout', (req, res) => { drivers.delete(req.cookies.driver_session); res.clearCookie('driver_session'); res.json({ ok: true }); });

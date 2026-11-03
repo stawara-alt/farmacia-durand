@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const multer = require('multer');
 const QRCode = require('qrcode');
 
-const { db, getSettings, setSettings, unitTotalCost, round2, parseProduct, recordStock, recordPrice } = require('./db');
+const { db, getSettings, setSettings, unitTotalCost, round2, parseProduct, recordStock, recordPrice, DATA_DIR } = require('./db');
 const mailer = require('./mailer');
 const { fetchSellerProducts } = require('./mercadolibre');
 const { parseCSV, num } = require('./csv');
@@ -23,12 +23,15 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ROOT = path.join(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'public');
-const UPLOADS = path.join(PUBLIC, 'uploads');
-const RECEIPTS = path.join(ROOT, 'data', 'receipts');
+// fotos subidas desde el panel: con DATA_DIR van al disco persistente; si no, a public/uploads
+const UPLOADS = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(PUBLIC, 'uploads');
+const RECEIPTS = path.join(DATA_DIR, 'receipts');
 fs.mkdirSync(UPLOADS, { recursive: true });
 fs.mkdirSync(RECEIPTS, { recursive: true });
 
+app.set('trust proxy', 1); // detrás del proxy del hosting: IP real del cliente (límite de intentos de login)
 app.use(express.json({ limit: '2mb' }));
+app.get('/healthz', (_req, res) => res.json({ ok: true }));
 app.use(cookieParser());
 
 const STATUSES = Object.keys(mailer.STATUS);
@@ -52,7 +55,12 @@ const memUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 const sessions = new Map(); // token -> expira
 const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'farmacia123';
-if (!process.env.ADMIN_PASSWORD) console.warn('⚠️  Usando contraseña de admin por defecto. Definí ADMIN_PASSWORD en .env');
+if (!process.env.ADMIN_PASSWORD) {
+  // publicada en internet no puede arrancar con la contraseña de prueba
+  if (process.env.NODE_ENV === 'production') { console.error('✖ Falta ADMIN_PASSWORD: definí la contraseña del panel en las variables del servidor.'); process.exit(1); }
+  console.warn('⚠️  Usando contraseña de admin por defecto. Definí ADMIN_PASSWORD en .env');
+}
+const SECURE_COOKIES = mailer.baseUrl().startsWith('https');
 
 function safeEqual(a, b) {
   const ha = crypto.createHash('sha256').update(String(a)).digest();
@@ -85,7 +93,7 @@ app.post('/api/admin/login', (req, res) => {
   loginAttempts.delete(ip);
   const token = crypto.randomBytes(32).toString('hex');
   sessions.set(token, Date.now() + 7 * 24 * 3600e3);
-  res.cookie('admin_session', token, { httpOnly: true, sameSite: 'lax', secure: String(process.env.BASE_URL || '').startsWith('https'), maxAge: 7 * 24 * 3600e3 });
+  res.cookie('admin_session', token, { httpOnly: true, sameSite: 'lax', secure: SECURE_COOKIES, maxAge: 7 * 24 * 3600e3 });
   res.json({ ok: true });
 });
 app.post('/api/admin/logout', (req, res) => {
@@ -716,6 +724,7 @@ require('./purchases').register(admin);
 app.use('/api/admin', admin);
 
 // ================= PÁGINAS =================
+if (process.env.DATA_DIR) app.use('/uploads', express.static(UPLOADS));
 app.use(express.static(PUBLIC, { extensions: ['html'] }));
 app.get('/vendor/jsqr.js', (_req, res) => res.sendFile(path.join(ROOT, 'node_modules', 'jsqr', 'dist', 'jsQR.js')));
 app.get('/vendor/chart.umd.js', (_req, res) => res.sendFile(path.join(ROOT, 'node_modules', 'chart.js', 'dist', 'chart.umd.js')));

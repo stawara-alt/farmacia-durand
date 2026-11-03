@@ -5,11 +5,11 @@ const fs = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
 const { z } = require('zod');
-const { db, getSettings, unitTotalCost, round2, recordStock, recordPrice } = require('./db');
+const { db, getSettings, unitTotalCost, round2, recordStock, recordPrice, DATA_DIR } = require('./db');
 const { parseCSV, num } = require('./csv');
 const rules = require('./rules');
 
-const INVOICES = path.join(__dirname, '..', 'data', 'invoices');
+const INVOICES = path.join(DATA_DIR, 'invoices');
 fs.mkdirSync(INVOICES, { recursive: true });
 
 const MEDIA = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif' };

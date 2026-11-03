@@ -134,7 +134,21 @@ Configurá SMTP en `.env`. Con Gmail: activá la verificación en 2 pasos y cre�
 
 ## Publicarlo en internet
 
-Es una app Node con base de datos SQLite (archivo en `data/`). Funciona en cualquier VPS o en servicios como Railway o Render **con disco persistente** montado en `data/` y `public/uploads/`. Definí `BASE_URL` con el dominio final (con `https://`) para que los links de los mails apunten bien.
+El proyecto trae un `Dockerfile` y un `railway.json`, así que se puede publicar en **Railway** sin tocar código (también sirve en Render o en cualquier VPS con Docker).
+
+1. Entrá a https://railway.com y creá una cuenta con GitHub.
+2. **New Project → Deploy from GitHub repo** y elegí `farmacia-durand`.
+3. En el servicio, agregá un **Volume** (disco) montado en **`/data`**. Ahí quedan la base de datos, las fotos que se suban, los comprobantes, las facturas y los reclamos. Sin el disco, se borra todo cada vez que se actualiza la página.
+4. En **Variables** cargá:
+   - `ADMIN_PASSWORD`: la contraseña del panel (obligatoria: sin ella no arranca). Opcional `ADMIN_USER` (por defecto `admin`).
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` y `ADMIN_EMAIL` para los mails (ver *Emails*).
+   - Opcional: `ANTHROPIC_API_KEY` para leer facturas en PDF o foto.
+5. En **Settings → Networking** tocá **Generate Domain**: la página queda en `https://<algo>.up.railway.app`. Los links de los mails usan ese dominio solos.
+6. Para usar un dominio propio (ej. `farmaciadurand.com.ar`): registralo en NIC Argentina, agregalo en **Settings → Networking → Custom Domain**, cargá en NIC.ar el registro DNS que te indica Railway y definí `BASE_URL=https://farmaciadurand.com.ar`.
+
+Después: entrá a `/admin`, subí el **Excel de Mercado Libre** en *Importar* (las fotos de `public/img/productos` se ponen solas) y completá **Puesta en marcha**. La tienda sigue cerrada al público hasta que la abras desde ahí.
+
+Cada vez que se sube un cambio a GitHub, Railway actualiza la página sola. Los datos del disco no se tocan.
 
 ## Estructura
 

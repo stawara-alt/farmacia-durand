@@ -2,7 +2,9 @@ const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+// carpeta de datos (base, fotos subidas, comprobantes, facturas y reclamos). En el servidor publicado
+// va en un disco persistente: DATA_DIR=/data
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new Database(process.env.DB_PATH || path.join(DATA_DIR, 'farmacia.db'));
@@ -302,4 +304,4 @@ function recordPrice(productId, price, cost) {
   db.prepare('INSERT INTO price_history (product_id, price, cost) VALUES (?, ?, ?)').run(productId, price, cost);
 }
 
-module.exports = { db, getSettings, setSettings, unitTotalCost, round2, parseProduct, recordStock, recordPrice, DEFAULT_SETTINGS };
+module.exports = { DATA_DIR, db, getSettings, setSettings, unitTotalCost, round2, parseProduct, recordStock, recordPrice, DEFAULT_SETTINGS };
