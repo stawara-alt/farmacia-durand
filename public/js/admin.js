@@ -242,7 +242,7 @@ VIEWS.reparto = async () => {
         <img src="/api/admin/reparto/qr.png" alt="QR de la página de reparto" style="width:160px;height:160px">
         <p style="margin:6px 0"><a href="/reparto" target="_blank">${esc(R.url)}</a></p>
         <form id="pin-form" style="display:flex;gap:8px;justify-content:center;align-items:end;flex-wrap:wrap">
-          <div class="field" style="margin:0"><label>PIN del repartidor</label><input name="pin" value="${esc(R.pin)}" inputmode="numeric" pattern="\d{4,8}" style="width:140px;letter-spacing:3px;font-weight:800;text-align:center"></div>
+          <div class="field" style="margin:0"><label>PIN del repartidor</label><input name="pin" value="${esc(R.pin)}" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" title="Entre 4 y 8 números" style="width:140px;letter-spacing:3px;font-weight:800;text-align:center"></div>
           <button class="btn btn-ghost btn-sm">Cambiar PIN</button></form>
         <p class="muted" style="font-size:.85rem">Al cambiarlo, los repartidores tienen que volver a entrar.</p></div>
     </div>
