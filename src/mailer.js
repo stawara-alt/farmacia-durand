@@ -85,6 +85,7 @@ function paymentBlock(s, order) {
 }
 
 async function send(to, subject, html, headers = {}) {
+  if (/@ejemplo\.invalid$/i.test(String(to))) return { skipped: true }; // pedidos de ejemplo: no se manda nada
   if (!transporter) {
     console.log(`\n📧 [EMAIL SIMULADO - configurá SMTP en .env]\n   Para: ${to}\n   Asunto: ${subject}\n`);
     return { simulated: true };

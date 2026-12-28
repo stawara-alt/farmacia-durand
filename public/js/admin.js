@@ -222,7 +222,8 @@ VIEWS.reparto = async () => {
   const table = (list, extra, empty) => list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Cliente</th><th>Dirección</th><th>Entrega</th><th></th></tr></thead>
     <tbody>${list.map((o) => row(o, extra(o))).join('')}</tbody></table></div>` : `<p class="muted">${empty}</p>`;
   $('#view').innerHTML = `<div class="page-head"><h1>Reparto</h1>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary btn-sm" href="/api/admin/labels?ready=1" target="_blank">🏷️ Imprimir etiquetas (${R.ready.length})</a></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${R.demo ? `<button class="btn btn-ghost btn-sm" id="demo-del">🗑️ Borrar ejemplos (${R.demo})</button>` : '<button class="btn btn-ghost btn-sm" id="demo-add">🧪 Cargar 2 pedidos de ejemplo</button>'}<a class="btn btn-primary btn-sm" href="/api/admin/labels?ready=1" target="_blank">🏷️ Imprimir etiquetas (${R.ready.length})</a></div></div>
+    ${R.demo ? `<div class="help" style="margin-bottom:12px">🧪 Hay <b>${R.demo} pedidos de ejemplo</b> (no tocan el stock ni mandan mails). Para probar: abrí <a href="/reparto" target="_blank">la página del repartidor</a> y entrá con el nombre <b>${esc(R.demo_driver)}</b> y el PIN <b>${esc(R.pin)}</b>. Borralos antes de abrir la tienda.</div>` : ''}
     <div class="kpis">
       <div class="kpi"><div class="lbl">Listos para salir</div><div class="val">${R.ready.length}</div><div class="sub">aceptados / en preparación</div></div>
       <div class="kpi"><div class="lbl">En camino</div><div class="val">${R.on_route.length}</div><div class="sub">con el repartidor</div></div>
@@ -259,6 +260,13 @@ VIEWS.reparto = async () => {
       toast(`Pedido #${b.dataset.retry} vuelve a preparación`); route();
     } catch (err) { toast(err.message); }
   }));
+  if ($('#demo-add')) $('#demo-add').onclick = async () => {
+    try { await api('/api/admin/reparto/demo', { method: 'POST' }); toast('Listo: 2 pedidos de ejemplo y el repartidor de prueba'); route(); } catch (err) { toast(err.message); }
+  };
+  if ($('#demo-del')) $('#demo-del').onclick = async () => {
+    if (!confirm('¿Borrar los pedidos de ejemplo?')) return;
+    try { const r = await api('/api/admin/reparto/demo', { method: 'DELETE' }); toast(`Borrados ${r.deleted} pedidos de ejemplo`); route(); } catch (err) { toast(err.message); }
+  };
   $('#pin-form').onsubmit = async (e) => {
     e.preventDefault();
     try { const r = await api('/api/admin/reparto/pin', { method: 'PUT', body: { pin: e.target.pin.value.trim() } }); toast(`PIN nuevo: ${r.pin}`); }

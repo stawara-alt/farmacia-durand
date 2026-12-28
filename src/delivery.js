@@ -3,9 +3,10 @@
 // y toca "Entregado" (o "No pude entregar") en cada una.
 const crypto = require('crypto');
 const QRCode = require('qrcode');
-const { db, getSettings, setSettings } = require('./db');
+const { db, getSettings, setSettings, unitTotalCost, round2 } = require('./db');
 const mailer = require('./mailer');
 const geo = require('./geo');
+const rules = require('./rules');
 
 const PREFS = { mano: 'Entregar en mano', portero: 'Dejar al portero / encargado', puerta: 'Dejar en la puerta' };
 const FAIL_REASONS = { ausente: 'No había nadie', direccion: 'Dirección incorrecta o incompleta', no_atiende: 'No atiende el teléfono', rechazo: 'Rechazó el pedido', otro: 'Otro motivo' };
@@ -116,12 +117,55 @@ function register(app, admin, { setOrderStatus, notifyStatus }) {
       FROM orders WHERE delivery_method = 'envio' AND ${where} ORDER BY id`).all();
     res.json({
       pin: getSettings().delivery_pin, url: `${mailer.baseUrl()}/reparto`,
+      demo: db.prepare('SELECT COUNT(*) n FROM orders WHERE email LIKE ?').get('%@ejemplo.invalid').n, demo_driver: 'Repartidor Ejemplo',
       ready: list("status IN ('aceptado','en_preparacion')"),
       on_route: list("status = 'en_envio'"),
       failed: list("status = 'no_entregado'"),
       delivered_today: list("status = 'entregado' AND date(delivered_at) = date('now','localtime')"),
     });
   });
+  // pedidos y repartidor de ejemplo, para probar el reparto antes de abrir (se borran con un botón)
+  const DEMO_EMAIL = '%@ejemplo.invalid';
+  const DEMO_DRIVER = 'Repartidor Ejemplo';
+  admin.post('/reparto/demo', (_req, res) => {
+    const prods = db.prepare("SELECT * FROM products WHERE active = 1 AND requires_prescription = 0 ORDER BY id LIMIT 3").all();
+    const item = (i, qty) => {
+      const p = prods[i % (prods.length || 1)];
+      if (!p) return { name: 'Producto de ejemplo', image: null, price: 5000, cost: 3000, qty };
+      const imgs = JSON.parse(p.images || '[]');
+      return { name: p.name, image: imgs[0] || null, price: Number(p.price) || 0, cost: unitTotalCost(p), qty };
+    };
+    const examples = [
+      { customer_name: 'María González (ejemplo)', email: 'maria@ejemplo.invalid', phone: '11 5555-0101', address: 'Av. Rivadavia 5250, 3° B', city: 'CABA',
+        pref: 'portero', notes: 'Pedido de ejemplo. Tocar timbre 3B.', payment: 'transferencia', status: 'en_preparacion', lat: -34.6205, lng: -58.4352,
+        items: [item(0, 1), item(1, 2)], history: [['pendiente', 'Pedido recibido'], ['aceptado', 'Pago confirmado'], ['en_preparacion', 'Preparando el paquete']] },
+      { customer_name: 'Juan Pérez (ejemplo)', email: 'juan@ejemplo.invalid', phone: '11 5555-0202', address: 'Yerbal 1450', city: 'CABA',
+        pref: 'puerta', notes: 'Pedido de ejemplo.', payment: 'qr', status: 'en_envio', lat: -34.6232, lng: -58.4480, driver: DEMO_DRIVER,
+        items: [item(2, 1)], history: [['pendiente', 'Pedido recibido'], ['aceptado', 'Pago confirmado'], ['en_preparacion', 'Preparando el paquete'], ['en_envio', `Salió con ${DEMO_DRIVER}`]] },
+    ];
+    const s = getSettings();
+    const ids = db.transaction(() => examples.map((e) => {
+      const subtotal = round2(e.items.reduce((a, i) => a + i.price * i.qty, 0));
+      const q = rules.shippingQuote(subtotal, e.city, s);
+      const fee = q ? q.fee : 0;
+      const r = db.prepare(`INSERT INTO orders (code, customer_name, email, phone, delivery_method, address, city, shipping_zone, delivery_pref, notes, payment_method, subtotal, shipping_fee, total, status, lat, lng, driver, out_at)
+        VALUES (?,?,?,?,'envio',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(crypto.randomBytes(12).toString('base64url'), e.customer_name, e.email, e.phone, e.address, e.city, 'CABA', e.pref, e.notes,
+        e.payment, subtotal, fee, round2(subtotal + fee), e.status, e.lat, e.lng, e.driver || null, e.driver ? new Date().toISOString() : null);
+      const id = r.lastInsertRowid;
+      // product_id vacío: los ejemplos no tocan el stock real
+      for (const i of e.items) db.prepare('INSERT INTO order_items (order_id, product_id, name, image, unit_price, unit_cost_total, qty) VALUES (?,NULL,?,?,?,?,?)').run(id, i.name, i.image, i.price, i.cost, i.qty);
+      for (const [st, note] of e.history) db.prepare('INSERT INTO order_status_history (order_id, status, note) VALUES (?,?,?)').run(id, st, note);
+      return id;
+    }))();
+    rules.clearPageCostCache();
+    res.json({ ok: true, ids, driver: DEMO_DRIVER, pin: s.delivery_pin });
+  });
+  admin.delete('/reparto/demo', (_req, res) => {
+    const n = db.prepare('DELETE FROM orders WHERE email LIKE ?').run(DEMO_EMAIL).changes;
+    rules.clearPageCostCache();
+    res.json({ ok: true, deleted: n });
+  });
+
   admin.put('/reparto/pin', (req, res) => {
     const pin = String((req.body || {}).pin || '').trim();
     if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'El PIN tiene que tener entre 4 y 8 números' });
