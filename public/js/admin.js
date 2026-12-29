@@ -274,6 +274,25 @@ VIEWS.reparto = async () => {
   };
 };
 
+// precio final (IVA incluido) editable directo en las tablas
+const priceInput = (p) => `<input type="number" class="price-in" data-price="${p.id}" value="${p.price}" step="0.01" min="0" title="Precio final al público, IVA incluido. Escribí el nuevo y apretá Enter" aria-label="Precio final de ${esc(p.name)}">`;
+function bindPriceInputs(after) {
+  $$('[data-price]').forEach((el) => {
+    el.onclick = (e) => e.stopPropagation();
+    el.onkeydown = (e) => { if (e.key === 'Enter') el.blur(); if (e.key === 'Escape') { el.value = PRODUCTS.find((x) => x.id == el.dataset.price).price; el.blur(); } };
+    el.onchange = async () => {
+      const p = PRODUCTS.find((x) => x.id == el.dataset.price);
+      const v = Math.round(Number(el.value) * 100) / 100;
+      if (!(v > 0)) { el.value = p.price; return toast('Poné un precio mayor a $0'); }
+      if (v === p.price) return;
+      try {
+        const upd = await api(`/api/admin/products/${p.id}`, { method: 'PUT', body: { price: v } });
+        Object.assign(p, upd); toast(`${p.name}: ${money(v)} (IVA incluido)`); if (after) after();
+      } catch (err) { el.value = p.price; toast(err.message); }
+    };
+  });
+}
+
 // ---------- productos ----------
 // búsqueda en Google Imágenes con el nombre (y la marca) del producto
 const imgSearch = (p) => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent([p.name, p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase()) ? p.brand : ''].filter(Boolean).join(' '))}`;
@@ -287,7 +306,7 @@ VIEWS.productos = async () => {
       <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="p-low"> Solo stock bajo</label>
       <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="p-nophoto"> Solo sin foto (<span id="p-nophoto-n"></span>)</label>
       <span class="muted" id="p-count"></span></div>
-    <div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Producto</th><th>Categoría</th><th class="num">Precio</th><th class="num">Stock</th><th>Estado</th><th></th></tr></thead><tbody id="p-body"></tbody></table></div></div>`;
+    <div class="panel"><div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Producto</th><th>Categoría</th><th class="num">Precio final<br><small class="muted">IVA incluido</small></th><th class="num">Stock</th><th>Estado</th><th></th></tr></thead><tbody id="p-body"></tbody></table></div></div>`;
   const render = () => {
     const q = $('#p-q').value.toLowerCase(), c = $('#p-cat').value, low = $('#p-low').checked, nophoto = $('#p-nophoto').checked;
     const list = PRODUCTS.filter((p) => (!q || `${p.name} ${p.brand} ${p.sku}`.toLowerCase().includes(q)) && (!c || p.category === c) && (!low || p.stock <= 3) && (!nophoto || !p.images.length));
@@ -296,7 +315,7 @@ VIEWS.productos = async () => {
     $('#p-body').innerHTML = list.map((p) => `<tr>
       <td><img class="mini" src="${esc(p.images[0] || PLACEHOLDER)}" alt="" onerror="this.src=PLACEHOLDER">${p.images.length ? '' : `<br><a href="${imgSearch(p)}" target="_blank" rel="noopener" style="font-size:.75rem;white-space:nowrap">🔍 buscar foto</a>`}</td>
       <td><b>${esc(p.name)}</b><br><small class="muted">${[p.brand && esc(p.brand), p.sku && esc(p.sku), p.ml_id && 'ML ' + esc(p.ml_id)].filter(Boolean).join(' · ')}</small></td>
-      <td>${esc(p.category)}</td><td class="num">${money(p.price)}</td>
+      <td>${esc(p.category)}</td><td class="num">${priceInput(p)}</td>
       <td class="num"><div class="qty"><button data-sd="${p.id}" aria-label="Restar">−</button><span class="${p.stock <= 3 ? 'low' : ''}">${p.stock}</span><button data-si="${p.id}" aria-label="Sumar">+</button></div></td>
       <td>${p.active ? '<span class="st st-entregado">Publicado</span>' : '<span class="st st-cancelado">Oculto</span>'}${p.requires_prescription ? ' <span class="st st-en_preparacion">Receta</span>' : ''}</td>
       <td><button class="btn btn-ghost btn-sm" data-edit="${p.id}">Editar</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Sin resultados</td></tr>';
@@ -306,6 +325,7 @@ VIEWS.productos = async () => {
       const upd = await api(`/api/admin/products/${id}`, { method: 'PUT', body: { stock: Math.max(0, p.stock + d) } });
       Object.assign(p, upd); render();
     };
+    bindPriceInputs(render);
     $$('[data-si]').forEach((b) => (b.onclick = () => adj(b.dataset.si, 1)));
     $$('[data-sd]').forEach((b) => (b.onclick = () => adj(b.dataset.sd, -1)));
   };
@@ -331,7 +351,8 @@ function productForm(p) {
       </div>
       <div class="field"><label>Descripción</label><textarea name="description">${esc(p.description)}</textarea></div>
       <div class="three">
-        <div class="field"><label>Precio de venta ($)</label><input type="number" step="0.01" min="0" name="price" value="${p.price}" required></div>
+        <div class="field"><label>Precio final al público ($, IVA incluido)</label><input type="number" step="0.01" min="0" name="price" value="${p.price}" required></div>
+        <div class="field"><label>Precio sin IVA ($)</label><input type="number" step="0.01" min="0" name="price_net" value="${Math.round((p.price / (1 + Number(p.iva_rate) / 100)) * 100) / 100}"><small class="muted">si lo cambiás, recalcula el precio final</small></div>
         <div class="field"><label>Stock (unidades)</label><input type="number" min="0" name="stock" value="${p.stock}"></div>
         <div class="field"><label>IVA (%)</label><select name="iva_rate">${[0, 10.5, 21, 27].map((v) => `<option ${Number(p.iva_rate) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="field"><label>Costo del producto ($, sin IVA)</label><input type="number" step="0.01" min="0" name="cost" value="${p.cost}"></div>
@@ -408,6 +429,13 @@ function productForm(p) {
   };
   renderImgs(); calc();
   ['price', 'cost', 'shipping_cost', 'iva_rate'].forEach((n) => (f[n].oninput = calc));
+  // precio final (IVA incluido) <-> precio sin IVA, siempre sincronizados
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const ivaF = () => 1 + (+f.iva_rate.value || 0) / 100;
+  const syncNet = () => { f.price_net.value = r2((+f.price.value || 0) / ivaF()); };
+  f.price.oninput = () => { syncNet(); calc(); };
+  f.iva_rate.oninput = () => { syncNet(); calc(); };
+  f.price_net.oninput = () => { f.price.value = r2((+f.price_net.value || 0) * ivaF()); calc(); };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
@@ -874,7 +902,7 @@ VIEWS.costos = async () => {
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-min"> Solo precio por debajo del mínimo</label>
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-neg"> Solo margen bajo (&lt; 15%)</label></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th class="num">Costo</th><th class="num">Envío</th><th class="num">IVA</th><th class="num">Costo total</th><th class="num">Comisiones</th>
-        <th class="num">Precio mínimo</th><th class="num">Precio venta</th><th class="num">Ganancia neta</th><th class="num">Margen neto</th><th class="num">Stock</th><th class="num">Stock valorizado</th></tr></thead>
+        <th class="num">Precio mínimo</th><th class="num">Precio final<br><small class="muted">IVA incluido</small></th><th class="num">Ganancia neta</th><th class="num">Margen neto</th><th class="num">Stock</th><th class="num">Stock valorizado</th></tr></thead>
       <tbody id="c-body"></tbody><tfoot id="c-foot"></tfoot></table></div></div>`;
   const kcalc = () => {
     const c = +$('#k-cost').value || 0, s = +$('#k-ship').value || 0, iva = +$('#k-iva').value, mk = +$('#k-mk').value || 0;
@@ -904,11 +932,12 @@ VIEWS.costos = async () => {
       return `<tr class="${under ? 'under' : ''}"><td><b>${esc(p.name)}</b>${p.cost ? '' : ' <span class="st st-pendiente">sin costo cargado</span>'}${under ? ' <span class="st st-cancelado">bajo el mínimo</span>' : ''}</td>
       <td class="num">${money(p.cost)}</td><td class="num">${money(p.shipping_cost)}</td><td class="num">${p.iva_rate}%<br><small class="muted">${money(p.iva_amount)}</small></td>
       <td class="num"><b>${money(p.unit_total_cost)}</b></td><td class="num">${money(p.page_cost)}</td>
-      <td class="num"><b>${money(p.min_price)}</b></td><td class="num ${under ? 'neg' : ''}"><b>${money(p.price)}</b></td>
+      <td class="num"><b>${money(p.min_price)}</b></td><td class="num ${under ? 'neg' : ''}">${priceInput(p)}</td>
       <td class="num ${p.net_margin >= 0 ? 'pos' : 'neg'}">${money(p.net_margin)}</td><td class="num ${p.price && p.net_margin / p.price < 0.15 ? 'neg' : ''}">${p.price ? pct((p.net_margin / p.price) * 100) : '—'}</td>
       <td class="num">${p.stock}</td><td class="num">${money(p.unit_total_cost * p.stock)}</td></tr>`;
     }).join('');
     const t = (f) => list.reduce((a, p) => a + f(p), 0);
+    bindPriceInputs(render);
     $('#c-foot').innerHTML = `<tr><td>Total (${list.length})</td><td colspan="9"></td><td class="num">${t((p) => p.stock)}</td><td class="num">${money(t((p) => p.unit_total_cost * p.stock))}</td></tr>`;
   };
   $('#c-q').oninput = render; $('#c-neg').onchange = render; $('#c-min').onchange = render; render();

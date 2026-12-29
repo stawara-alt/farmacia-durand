@@ -107,3 +107,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: .92rem; }
 .checklist .mark { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; background: #fde8e7; color: #b3261e; flex: none; }
 .checklist li.ok .mark { background: #e3f6ec; color: #17794a; }
 .checklist input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--primary); flex: none; margin: 0 2px; }
+
+/* precio final editable en las tablas */
+.price-in { width: 110px; text-align: right; font-weight: 700; padding: 5px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; font: inherit; font-weight: 700; }
+.price-in:hover { border-color: #cfd8d4; background: #fff; }
+.price-in:focus { border-color: var(--primary); background: #fff; outline: none; box-shadow: 0 0 0 3px rgba(10,138,63,.15); }
+tr.under .price-in { color: #c0392b; }
