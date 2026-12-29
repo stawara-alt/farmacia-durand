@@ -274,6 +274,36 @@ VIEWS.reparto = async () => {
   };
 };
 
+// costo por unidad: sin IVA (costo + envío), IVA y total con IVA
+const r2 = (n) => Math.round(n * 100) / 100;
+const costNet = (p) => r2(Number(p.cost) + Number(p.shipping_cost));
+const costIva = (p) => r2(costNet(p) * Number(p.iva_rate) / 100);
+const costTotal = (p) => r2(costNet(p) + costIva(p));
+// lo que hay que guardar cuando se edita uno de los tres
+function costChange(p, field, v) {
+  const ship = Number(p.shipping_cost) || 0, rate = Number(p.iva_rate) || 0;
+  if (field === 'net') return { cost: r2(Math.max(0, v - ship)) };
+  if (field === 'iva') { const net = costNet(p); if (!(net > 0)) throw new Error('Primero cargá el costo sin IVA'); return { iva_rate: r2((v / net) * 100) }; }
+  if (field === 'total') return { cost: r2(Math.max(0, v / (1 + rate / 100) - ship)) };
+  return {};
+}
+const costInput = (p, field, val) => `<input type="number" class="price-in" data-cost="${field}" data-id="${p.id}" value="${val}" step="0.01" min="0" title="Escribí el valor y apretá Enter">`;
+function bindCostInputs(after) {
+  $$('[data-cost]').forEach((el) => {
+    const p = PRODUCTS.find((x) => x.id == el.dataset.id);
+    const orig = el.value;
+    el.onkeydown = (e) => { if (e.key === 'Enter') el.blur(); if (e.key === 'Escape') { el.value = orig; el.blur(); } };
+    el.onchange = async () => {
+      const v = r2(Number(el.value));
+      if (!(v >= 0) || el.value === '') { el.value = orig; return; }
+      try {
+        const upd = await api(`/api/admin/products/${p.id}`, { method: 'PUT', body: costChange(p, el.dataset.cost, v) });
+        Object.assign(p, upd); toast(`${p.name}: costo total ${money(costTotal(p))}`); if (after) after();
+      } catch (err) { el.value = orig; toast(err.message); }
+    };
+  });
+}
+
 // precio final (IVA incluido) editable directo en las tablas
 const priceInput = (p) => `<input type="number" class="price-in" data-price="${p.id}" value="${p.price}" step="0.01" min="0" title="Precio final al público, IVA incluido. Escribí el nuevo y apretá Enter" aria-label="Precio final de ${esc(p.name)}">`;
 function bindPriceInputs(after) {
@@ -354,9 +384,14 @@ function productForm(p) {
         <div class="field"><label>Precio final al público ($, IVA incluido)</label><input type="number" step="0.01" min="0" name="price" value="${p.price}" required></div>
         <div class="field"><label>Precio sin IVA ($)</label><input type="number" step="0.01" min="0" name="price_net" value="${Math.round((p.price / (1 + Number(p.iva_rate) / 100)) * 100) / 100}"><small class="muted">si lo cambiás, recalcula el precio final</small></div>
         <div class="field"><label>Stock (unidades)</label><input type="number" min="0" name="stock" value="${p.stock}"></div>
-        <div class="field"><label>IVA (%)</label><select name="iva_rate">${[0, 10.5, 21, 27].map((v) => `<option ${Number(p.iva_rate) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label>Costo del producto ($, sin IVA)</label><input type="number" step="0.01" min="0" name="cost" value="${p.cost}"></div>
-        <div class="field"><label>Costo de envío/flete por unidad ($)</label><input type="number" step="0.01" min="0" name="shipping_cost" value="${p.shipping_cost}"></div>
+      </div>
+      <h4 style="margin:10px 0 4px">Costo por unidad <small class="muted" style="font-weight:400">(cambiá cualquiera de los tres y se recalculan los otros)</small></h4>
+      <div class="three">
+        <div class="field"><label>Costo sin IVA ($)</label><input type="number" step="0.01" min="0" name="cost" value="${p.cost}"></div>
+        <div class="field"><label>IVA ($)</label><input type="number" step="0.01" min="0" name="iva_amt" value="${costIva(p)}"></div>
+        <div class="field"><label>Costo total ($, con IVA)</label><input type="number" step="0.01" min="0" name="cost_total" value="${costTotal(p)}"></div>
+        <div class="field"><label>IVA (%)</label><input type="number" step="0.01" min="0" max="100" name="iva_rate" value="${Number(p.iva_rate)}" list="iva-rates"><datalist id="iva-rates"><option value="0"><option value="10.5"><option value="21"><option value="27"></datalist></div>
+        <div class="field"><label>Envío/flete por unidad ($, sin IVA)</label><input type="number" step="0.01" min="0" name="shipping_cost" value="${p.shipping_cost}"><small class="muted">se suma al costo sin IVA</small></div>
       </div>
       <div class="calc" id="calc"></div>
       <div class="checks" style="margin-top:14px">
@@ -421,8 +456,7 @@ function productForm(p) {
   const calc = () => {
     const price = +f.price.value || 0, cost = +f.cost.value || 0, ship = +f.shipping_cost.value || 0, iva = +f.iva_rate.value || 0;
     const ivaAmt = (cost + ship) * iva / 100, total = cost + ship + ivaAmt, page = pageCostFor(price), margin = price - total - page, min = minPriceFor(total);
-    $('#calc').innerHTML = `<div><span>IVA sobre costo</span><b>${money(ivaAmt)}</b></div><div><span>Costo total c/IVA</span><b>${money(total)}</b></div>
-      <div><span>Precio mínimo</span><b class="${price && price < min ? 'neg' : ''}">${money(min)}</b>${price && price < min ? '<br><small class="neg">el precio no cubre los costos</small>' : ''}</div>
+    $('#calc').innerHTML = `<div><span>Precio mínimo</span><b class="${price && price < min ? 'neg' : ''}">${money(min)}</b>${price && price < min ? '<br><small class="neg">el precio no cubre los costos</small>' : ''}</div>
       <div><span>Comisiones</span><b>${money(page)}</b></div>
       <div><span>Ganancia neta por unidad</span><b class="${margin >= 0 ? 'pos' : 'neg'}">${money(margin)}</b></div>
       <div><span>Margen neto s/ venta</span><b>${price ? pct((margin / price) * 100) : '—'}</b></div>`;
@@ -430,11 +464,32 @@ function productForm(p) {
   renderImgs(); calc();
   ['price', 'cost', 'shipping_cost', 'iva_rate'].forEach((n) => (f[n].oninput = calc));
   // precio final (IVA incluido) <-> precio sin IVA, siempre sincronizados
-  const r2 = (n) => Math.round(n * 100) / 100;
   const ivaF = () => 1 + (+f.iva_rate.value || 0) / 100;
+  // costo: sin IVA (costo + envío) / IVA / total
+  const ship = () => +f.shipping_cost.value || 0;
+  const fillCost = (skip) => {
+    const net = (+f.cost.value || 0) + ship(), iva = net * (ivaF() - 1);
+    if (skip !== 'iva' && skip !== 'iva-total') f.iva_amt.value = r2(iva);
+    if (skip !== 'total' && skip !== 'iva-total') f.cost_total.value = r2(net + iva);
+  };
+  // con costo sin IVA + IVA se calcula el total; con costo total + IVA se calcula el costo sin IVA.
+  // "base" recuerda cuál de los dos cargó la persona por último, y ese no se toca al cambiar el IVA.
+  let base = 'net';
+  const netFromTotal = () => { f.cost.value = r2(Math.max(0, (+f.cost_total.value || 0) / ivaF() - ship())); };
+  f.cost.oninput = () => { base = 'net'; fillCost(); calc(); };
+  f.shipping_cost.oninput = () => { if (base === 'total') { netFromTotal(); fillCost('total'); } else fillCost(); calc(); };
+  f.iva_amt.oninput = () => {
+    const iva = +f.iva_amt.value || 0;
+    if (base === 'total') f.cost.value = r2(Math.max(0, (+f.cost_total.value || 0) - iva - ship()));
+    const net = (+f.cost.value || 0) + ship();
+    if (net > 0) f.iva_rate.value = r2((iva / net) * 100);
+    fillCost(base === 'total' ? 'iva-total' : 'iva');
+    syncNet(); calc();
+  };
+  f.cost_total.oninput = () => { base = 'total'; netFromTotal(); fillCost('total'); calc(); };
   const syncNet = () => { f.price_net.value = r2((+f.price.value || 0) / ivaF()); };
   f.price.oninput = () => { syncNet(); calc(); };
-  f.iva_rate.oninput = () => { syncNet(); calc(); };
+  f.iva_rate.oninput = () => { syncNet(); if (base === 'total') { netFromTotal(); fillCost('total'); } else fillCost(); calc(); };
   f.price_net.oninput = () => { f.price.value = r2((+f.price_net.value || 0) * ivaF()); calc(); };
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -901,7 +956,7 @@ VIEWS.costos = async () => {
     <div class="panel"><div class="filters"><input type="search" id="c-q" placeholder="Buscar…">
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-min"> Solo precio por debajo del mínimo</label>
         <label class="chip-f" style="display:flex;gap:6px"><input type="checkbox" id="c-neg"> Solo margen bajo (&lt; 15%)</label></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th class="num">Costo</th><th class="num">Envío</th><th class="num">IVA</th><th class="num">Costo total</th><th class="num">Comisiones</th>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Producto</th><th class="num">Costo sin IVA<br><small class="muted">incluye envío</small></th><th class="num">IVA</th><th class="num">Costo total<br><small class="muted">con IVA</small></th><th class="num">Comisiones</th>
         <th class="num">Precio mínimo</th><th class="num">Precio final<br><small class="muted">IVA incluido</small></th><th class="num">Ganancia neta</th><th class="num">Margen neto</th><th class="num">Stock</th><th class="num">Stock valorizado</th></tr></thead>
       <tbody id="c-body"></tbody><tfoot id="c-foot"></tfoot></table></div></div>`;
   const kcalc = () => {
@@ -930,15 +985,16 @@ VIEWS.costos = async () => {
     $('#c-body').innerHTML = list.map((p) => {
       const under = p.price < p.min_price;
       return `<tr class="${under ? 'under' : ''}"><td><b>${esc(p.name)}</b>${p.cost ? '' : ' <span class="st st-pendiente">sin costo cargado</span>'}${under ? ' <span class="st st-cancelado">bajo el mínimo</span>' : ''}</td>
-      <td class="num">${money(p.cost)}</td><td class="num">${money(p.shipping_cost)}</td><td class="num">${p.iva_rate}%<br><small class="muted">${money(p.iva_amount)}</small></td>
-      <td class="num"><b>${money(p.unit_total_cost)}</b></td><td class="num">${money(p.page_cost)}</td>
+      <td class="num">${costInput(p, 'net', costNet(p))}${Number(p.shipping_cost) ? `<br><small class="muted">envío ${money(p.shipping_cost)}</small>` : ''}</td>
+      <td class="num">${costInput(p, 'iva', costIva(p))}<br><small class="muted">${r2(p.iva_rate)}%</small></td>
+      <td class="num">${costInput(p, 'total', costTotal(p))}</td><td class="num">${money(p.page_cost)}</td>
       <td class="num"><b>${money(p.min_price)}</b></td><td class="num ${under ? 'neg' : ''}">${priceInput(p)}</td>
       <td class="num ${p.net_margin >= 0 ? 'pos' : 'neg'}">${money(p.net_margin)}</td><td class="num ${p.price && p.net_margin / p.price < 0.15 ? 'neg' : ''}">${p.price ? pct((p.net_margin / p.price) * 100) : '—'}</td>
       <td class="num">${p.stock}</td><td class="num">${money(p.unit_total_cost * p.stock)}</td></tr>`;
     }).join('');
     const t = (f) => list.reduce((a, p) => a + f(p), 0);
-    bindPriceInputs(render);
-    $('#c-foot').innerHTML = `<tr><td>Total (${list.length})</td><td colspan="9"></td><td class="num">${t((p) => p.stock)}</td><td class="num">${money(t((p) => p.unit_total_cost * p.stock))}</td></tr>`;
+    bindPriceInputs(render); bindCostInputs(render);
+    $('#c-foot').innerHTML = `<tr><td>Total (${list.length})</td><td colspan="8"></td><td class="num">${t((p) => p.stock)}</td><td class="num">${money(t((p) => p.unit_total_cost * p.stock))}</td></tr>`;
   };
   $('#c-q').oninput = render; $('#c-neg').onchange = render; $('#c-min').onchange = render; render();
 };
