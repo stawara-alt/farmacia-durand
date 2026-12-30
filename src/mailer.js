@@ -1,5 +1,5 @@
 const nodemailer = require('nodemailer');
-const { getSettings } = require('./db');
+const { getSettings, DEFAULT_SETTINGS } = require('./db');
 
 const PREF_LABELS = { mano: 'Entregar en mano', portero: 'Dejar al portero / encargado', puerta: 'Dejar en la puerta' };
 const deliveryText = (o) => (o.delivery_method === 'envio'
@@ -92,7 +92,9 @@ async function send(to, subject, html, headers = {}) {
   }
   const s = getSettings();
   try {
-    return await transporter.sendMail({ from: process.env.MAIL_FROM || `"${s.name}" <${process.env.SMTP_USER}>`, to, subject, html, headers });
+    // las respuestas de los clientes van al mail de la farmacia (ej. el Hotmail), aunque se mande desde otra cuenta
+    const replyTo = process.env.MAIL_REPLY_TO || (s.email && s.email !== DEFAULT_SETTINGS.email ? s.email : undefined);
+    return await transporter.sendMail({ from: process.env.MAIL_FROM || `"${s.name}" <${process.env.SMTP_USER}>`, to, subject, html, headers, replyTo });
   } catch (e) {
     console.error('Error enviando email:', e.message);
     return { error: e.message };
