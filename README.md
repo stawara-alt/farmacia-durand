@@ -132,6 +132,12 @@ Al aplicar: suma el stock, guarda costo neto, IVA y flete por unidad (el flete s
 
 Configurá SMTP en `.env`. Con Gmail: activá la verificación en 2 pasos y creá una *contraseña de aplicación* para `SMTP_PASS`. Si no hay SMTP configurado, los mails se muestran en la consola del servidor (modo prueba).
 
+**En Railway el SMTP está bloqueado** (planes Free, Trial y Hobby): los mails por Gmail/SMTP no salen. Usá **Brevo** (gratis hasta 300 mails por día):
+1. Creá una cuenta en brevo.com y verificá el mail remitente (*Senders, domains & IPs → Senders*). Cuando el dominio propio esté activo, mejor autenticá el dominio y usá una dirección como `pedidos@tudominio`.
+2. En *SMTP & API → API keys* generá una clave.
+3. En Railway cargá `BREVO_API_KEY` (la clave) y `MAIL_FROM` (`Nombre <remitente-verificado>`). Opcional: `MAIL_REPLY_TO` para que las respuestas lleguen a otro mail.
+4. En el panel → *Puesta en marcha* usá **✉️ Probar mail**: si algo falla, muestra el error exacto.
+
 ## Publicarlo en internet
 
 El proyecto trae un `Dockerfile` y un `railway.json`, así que se puede publicar en **Railway** sin tocar código (también sirve en Render o en cualquier VPS con Docker).
@@ -141,7 +147,7 @@ El proyecto trae un `Dockerfile` y un `railway.json`, así que se puede publicar
 3. En el servicio, agregá un **Volume** (disco) montado en **`/data`**. Ahí quedan la base de datos, las fotos que se suban, los comprobantes, las facturas y los reclamos. Sin el disco, se borra todo cada vez que se actualiza la página.
 4. En **Variables** cargá:
    - `ADMIN_PASSWORD`: la contraseña del panel (obligatoria: sin ella no arranca). Opcional `ADMIN_USER` (por defecto `admin`).
-   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` y `ADMIN_EMAIL` para los mails (ver *Emails*).
+   - `BREVO_API_KEY`, `MAIL_FROM` y `ADMIN_EMAIL` para los mails (en Railway el SMTP está bloqueado; ver *Emails*).
    - Opcional: `ANTHROPIC_API_KEY` para leer facturas en PDF o foto.
 5. En **Settings → Networking** tocá **Generate Domain**: la página queda en `https://<algo>.up.railway.app`. Los links de los mails usan ese dominio solos.
 6. Para usar un dominio propio (ej. `farmaciadurand.com.ar`): registralo en NIC Argentina, agregalo en **Settings → Networking → Custom Domain**, cargá en NIC.ar el registro DNS que te indica Railway y definí `BASE_URL=https://farmaciadurand.com.ar`.

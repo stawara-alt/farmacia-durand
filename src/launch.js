@@ -57,7 +57,7 @@ function checklist() {
     { key: 'fotos', group: 'Productos', tab: 'productos', required: false, label: 'Foto en todos los productos', ok: prod.n > 0 && !prod.sin_foto, detail: prod.sin_foto ? `${prod.sin_foto} sin foto` : '' },
     { key: 'precios', group: 'Productos', tab: 'costos', required: false, manual: true, label: MANUAL.precios, ok: !!manual.precios },
     { key: 'costos_pagina', group: 'Productos', tab: 'config', required: false, manual: true, label: MANUAL.costos_pagina, ok: !!manual.costos_pagina },
-    { key: 'smtp', group: 'Servidor (lo configura quien publica la página)', required: true, label: 'Correo configurado para enviar mails (SMTP en .env)', ok: mailer.hasSMTP() },
+    { key: 'smtp', group: 'Servidor (lo configura quien publica la página)', required: true, label: 'Correo configurado para enviar mails (BREVO_API_KEY o SMTP en las variables del servidor)', ok: mailer.hasSMTP(), testMail: true },
     { key: 'password', group: 'Servidor (lo configura quien publica la página)', required: true, label: 'Contraseña propia para el panel (ADMIN_PASSWORD en .env)', ok: !!pwd && pwd !== 'farmacia123' },
     { key: 'base_url', group: 'Servidor (lo configura quien publica la página)', required: true, label: 'Dirección pública de la página con https (BASE_URL en .env, se usa en los links de los mails)',
       ok: /^https:\/\//.test(base), detail: base ? base : 'Sin configurar' },
@@ -80,6 +80,17 @@ function register(admin) {
     m[key] = !!value;
     setSettings({ launch_checks: JSON.stringify(m) });
     res.json(checklist());
+  });
+
+  // manda un mail de prueba y devuelve el error exacto si falla
+  admin.post('/launch/test-mail', async (req, res) => {
+    const to = String((req.body || {}).to || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return res.status(400).json({ error: 'Escribí un mail válido' });
+    if (!mailer.hasSMTP()) return res.status(400).json({ error: 'Todavía no hay correo configurado en el servidor (BREVO_API_KEY o SMTP).' });
+    const s = getSettings();
+    const r = await mailer.send(to, `Prueba de mail · ${s.name}`, mailer.layout(s, '<h2 style="margin:0 0 10px">¡Funciona! ✅</h2><p>Este es un mail de prueba de la página de la farmacia. Si lo estás leyendo, los avisos a los clientes van a llegar bien.</p>'));
+    if (r && r.error) return res.status(400).json({ error: `No se pudo mandar: ${r.error}` });
+    res.json({ ok: true, mode: mailer.mailMode() });
   });
 
   admin.put('/launch/open', (req, res) => {

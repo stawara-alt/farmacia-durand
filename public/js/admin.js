@@ -657,12 +657,21 @@ VIEWS.lanzamiento = async () => {
       ${L.items.filter((i) => i.group === g).map((i) => `<li class="${i.ok ? 'ok' : ''}">
         ${i.manual ? `<input type="checkbox" data-chk="${i.key}" ${i.ok ? 'checked' : ''} aria-label="Confirmar">` : `<span class="mark">${i.ok ? '✓' : i.required ? '✗' : '•'}</span>`}
         <div><b>${esc(i.label)}</b>${i.required ? '' : ' <span class="st st-aceptado">recomendado</span>'}${i.detail ? `<br><small class="muted">${esc(i.detail)}</small>` : ''}</div>
-        ${i.tab && !i.ok ? `<a class="btn btn-ghost btn-sm" href="#${i.tab}">Completar</a>` : ''}</li>`).join('')}</ul></div>`).join('')}
+        ${i.tab && !i.ok ? `<a class="btn btn-ghost btn-sm" href="#${i.tab}">Completar</a>` : ''}
+        ${i.testMail ? `<form id="test-mail" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input type="email" name="to" placeholder="tu mail" required style="max-width:220px"><button class="btn btn-ghost btn-sm">✉️ Probar mail</button></form>` : ''}</li>`).join('')}</ul></div>`).join('')}
     ${!L.open && (L.demo.products || L.demo.orders) ? `<div class="panel" style="border:2px solid #f3c7c3"><h3>Empezar de cero</h3>
       <p class="muted">Hay ${L.demo.products} productos de ejemplo y ${L.demo.orders} pedidos de prueba. Antes de abrir, borralos para que las estadísticas arranquen limpias. Se borran también reclamos, facturas de compra, mensajes y suscriptores de prueba. Tus datos de Configuración y los productos que cargaste no se tocan.</p>
       <button class="btn btn-light" id="ln-reset" style="color:#b3261e">Borrar datos de ejemplo</button></div>` : ''}
     <div class="help">Lo del grupo <b>Servidor</b> lo configura quien publica la página (en el archivo .env del servidor). Lo demás lo completás vos desde el panel.</div>`;
   $$('[data-chk]').forEach((c) => (c.onchange = async () => { await api('/api/admin/launch/check', { method: 'PUT', body: { key: c.dataset.chk, value: c.checked } }); route(); }));
+  const tm = $('#test-mail');
+  if (tm) tm.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = tm.querySelector('button'); b.disabled = true; b.textContent = 'Enviando…';
+    try { await api('/api/admin/launch/test-mail', { method: 'POST', body: { to: tm.to.value.trim() } }); toast('✅ Mail enviado. Revisá la bandeja (y Spam).'); }
+    catch (err) { alert(err.message); }
+    finally { b.disabled = false; b.textContent = '✉️ Probar mail'; }
+  };
   $('#ln-toggle').onclick = async () => {
     if (!L.open) {
       const msg = reqPending.length

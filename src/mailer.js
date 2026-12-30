@@ -18,8 +18,12 @@ const STATUS = {
   cancelado: { label: 'Cancelado', emoji: '❌', text: 'Tu pedido fue cancelado.' },
 };
 
+// Dos formas de mandar mails:
+// 1) BREVO_API_KEY: por la API web de Brevo (https). Es la que funciona en Railway, que bloquea el SMTP en los planes Free/Hobby.
+// 2) SMTP_HOST: por SMTP (Gmail, etc.), para servidores que lo permiten.
+const BREVO_KEY = process.env.BREVO_API_KEY || '';
 let transporter = null;
-if (process.env.SMTP_HOST) {
+if (!BREVO_KEY && process.env.SMTP_HOST) {
   transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
@@ -84,16 +88,52 @@ function paymentBlock(s, order) {
     Luego subí el comprobante desde el mismo link.</div>`;
 }
 
+// "Farmacia Durand <x@gmail.com>" -> { name, email }
+function parseAddress(str, fallbackName) {
+  const m = String(str || '').match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].trim() || fallbackName, email: m[2].trim() };
+  return { name: fallbackName, email: String(str || '').trim() };
+}
+const replyToOf = (s) => process.env.MAIL_REPLY_TO || (s.email && s.email !== DEFAULT_SETTINGS.email ? s.email : undefined);
+
+async function sendBrevo(s, to, subject, html, headers) {
+  const sender = parseAddress(process.env.MAIL_FROM || process.env.SMTP_USER, s.name);
+  if (!sender.email) return { error: 'Falta MAIL_FROM (el mail que figura como remitente)' };
+  const replyTo = replyToOf(s);
+  const body = { sender, to: [{ email: String(to) }], subject, htmlContent: html };
+  if (replyTo) body.replyTo = { email: replyTo };
+  if (headers && Object.keys(headers).length) body.headers = headers;
+  try {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': BREVO_KEY, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = `Brevo ${r.status}: ${data.message || data.code || 'error'}`;
+      console.error('Error enviando email:', msg);
+      return { error: msg };
+    }
+    return { messageId: data.messageId };
+  } catch (e) {
+    console.error('Error enviando email:', e.message);
+    return { error: e.message };
+  }
+}
+
 async function send(to, subject, html, headers = {}) {
   if (/@ejemplo\.invalid$/i.test(String(to))) return { skipped: true }; // pedidos de ejemplo: no se manda nada
-  if (!transporter) {
+  if (!transporter && !BREVO_KEY) {
     console.log(`\n📧 [EMAIL SIMULADO - configurá SMTP en .env]\n   Para: ${to}\n   Asunto: ${subject}\n`);
     return { simulated: true };
   }
   const s = getSettings();
+  if (BREVO_KEY) return sendBrevo(s, to, subject, html, headers);
   try {
     // las respuestas de los clientes van al mail de la farmacia (ej. el Hotmail), aunque se mande desde otra cuenta
-    const replyTo = process.env.MAIL_REPLY_TO || (s.email && s.email !== DEFAULT_SETTINGS.email ? s.email : undefined);
+    const replyTo = replyToOf(s);
     return await transporter.sendMail({ from: process.env.MAIL_FROM || `"${s.name}" <${process.env.SMTP_USER}>`, to, subject, html, headers, replyTo });
   } catch (e) {
     console.error('Error enviando email:', e.message);
@@ -154,4 +194,4 @@ function sendContactNotice(msg) {
     <p style="white-space:pre-wrap">${esc(msg.message)}</p>`));
 }
 
-module.exports = { STATUS, sendOrderCreated, sendStatusChanged, sendContactNotice, baseUrl, send, layout, button, money, esc, hasSMTP: () => !!transporter };
+module.exports = { STATUS, sendOrderCreated, sendStatusChanged, sendContactNotice, baseUrl, send, layout, button, money, esc, hasSMTP: () => !!(BREVO_KEY || transporter), mailMode: () => (BREVO_KEY ? 'brevo' : transporter ? 'smtp' : 'none') };
